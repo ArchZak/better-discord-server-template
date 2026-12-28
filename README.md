@@ -89,3 +89,5 @@ pixi run format --check
 ```
 
 The suite uses synthetic inventories and mocked transport. The large fixture covers 1,071 channel-level overwrites, interruption and resumption, a no-op second restore and detection of a removed deny. No live restoration has been used to validate this implementation. Discord can reject fields based on guild eligibility, changing quotas or API behavior that fixtures cannot reproduce.
+
+For opt-in tests against private Discord servers, see [Live Discord experiments](docs/experiments.md).
