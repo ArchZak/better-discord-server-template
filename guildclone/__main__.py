@@ -114,7 +114,9 @@ async def run(
             f"Exported {src.count()} resources and {len(src.assets)} assets", path
         )
         out.print("Excluded", ", ".join(EXCLUDED))
-        return 0
+        for issue in src.issues:
+            out.print(issue, style="yellow")
+        return int(bool(src.issues))
     if args.command == "verify":
         state.protect(args.source)
         if args.source == args.target:
@@ -132,6 +134,7 @@ async def run(
     if args.command == "verify":
         return summarize(base, compare(src, dst, ids))
     plan = build(src, dst, ids, args.allow_missing_principals, args.clean)
+    plan.issues.extend(src.issues)
     recovery = []
     for op, source, kind, key in state.uncertain(target):
         if source == src.id and key in explicit and op not in args.not_created:
@@ -174,9 +177,9 @@ async def run(
             f"Dry run. {len(plan.operations)} planned operations. No Discord writes."
         )
         return int(bool(plan.issues))
+    if args.confirm_target is not None and args.confirm_target != target:
+        raise Problem("Confirmation mismatch")
     if plan.destructive:
-        if args.confirm_target is not None and args.confirm_target != target:
-            raise Problem("Confirmation mismatch")
         if not args.confirm_target and (
             not out.is_terminal
             or Prompt.ask("Confirm changes by entering destination ID") != target

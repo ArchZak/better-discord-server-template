@@ -22,6 +22,14 @@ class State:
           PRIMARY KEY(src,dst,old));
         """)
 
+        for directory in (base / "snapshots").glob("*"):
+            if (
+                directory.is_dir()
+                and directory.name.isascii()
+                and directory.name.isdecimal()
+            ):
+                self.protect(directory.name)
+
     def sources(self) -> set[str]:
         return {r[0] for r in self.db.execute("SELECT id FROM sources")}
 

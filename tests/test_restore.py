@@ -230,3 +230,49 @@ def test_forum_payload_and_asset(tmp_path):
     )
     assert body["parent_id"] == "444" and body["available_tags"][0]["emoji_id"] == "88"
     assert "id" not in body["available_tags"][0]
+
+
+def test_community_order_and_guild_bindings(tmp_path):
+    from guildclone.restore import payload
+
+    src, dst = fixture()
+    src.guild.update(
+        features=["COMMUNITY"],
+        rules_channel_id="301",
+        public_updates_channel_id="302",
+        system_channel_id="303",
+        explicit_content_filter=2,
+    )
+    src.items["channels"][-1]["type"] = 15
+    src.settings["welcome-screen"] = dict(
+        enabled=True,
+        welcome_channels=[
+            {"channel_id": "350", "description": "Welcome", "emoji_id": None}
+        ],
+    )
+    ids = identities(src, dst, {}, {})
+    plan = build(src, dst, ids)
+    assert not plan.blockers
+    stages = [(op.kind, op.key) for op in plan.operations]
+    assert (
+        stages.index(("channels", "301"))
+        < stages.index(("guild", "guild"))
+        < stages.index(("channels", "350"))
+        < stages.index(("welcome-screen", "welcome-screen"))
+    )
+    ids.update({"301": "201", "302": "202", "303": "203", "350": "250"})
+    body, _ = payload(
+        src, dst, ids, next(o for o in plan.operations if o.kind == "guild"), tmp_path
+    )
+    assert (
+        body["rules_channel_id"] == "201" and body["public_updates_channel_id"] == "202"
+    )
+    assert "system_channel_id" not in body
+    welcome, _ = payload(
+        src,
+        dst,
+        ids,
+        next(o for o in plan.operations if o.kind == "welcome-screen"),
+        tmp_path,
+    )
+    assert welcome["welcome_channels"][0]["channel_id"] == "250"

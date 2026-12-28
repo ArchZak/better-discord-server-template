@@ -125,6 +125,20 @@ def compare(
                     key,
                     field,
                     field in observed and observed[field] == value,
+                    reason=(
+                        f"expected {value}, observed {observed.get(field)}"
+                        if field
+                        in (
+                            "permissions",
+                            "parent_id",
+                            "position",
+                            "type",
+                            "bitrate",
+                            "flags",
+                            "features",
+                        )
+                        else "different or missing setting"
+                    ),
                     permission=field
                     in (
                         "permissions",
@@ -133,6 +147,29 @@ def compare(
                         "exempt_roles",
                         "exempt_channels",
                     ),
+                )
+            if kind == "guild":
+                for prop in ("mfa_level", "nsfw_level"):
+                    if prop in obj:
+                        check(
+                            kind,
+                            key,
+                            prop,
+                            obj[prop] == current.get(prop),
+                            "Discord or owner controlled",
+                        )
+            for prop in {
+                "emojis": ("managed", "animated", "available"),
+                "sounds": ("available",),
+                "stickers": ("format_type", "available"),
+                "roles": ("flags",),
+            }.get(kind, ()):
+                check(
+                    kind,
+                    key,
+                    prop,
+                    obj.get(prop) == current.get(prop),
+                    "server-controlled property differs",
                 )
             if kind == "roles":
                 check(
@@ -229,6 +266,8 @@ def compare(
         permission_discrepancies=sum(d["permission"] for d in differences),
         unsupported=unsupported,
         excluded=EXCLUDED,
+        source_features=sorted(src.guild["features"]),
+        target_features=sorted(dst.guild["features"]),
         failed=failures or [],
         success=not (differences or unsupported or failures),
     )

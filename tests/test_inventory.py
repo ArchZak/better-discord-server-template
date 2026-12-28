@@ -87,3 +87,12 @@ def test_boundary(tmp_path):
     data[""]["roles"][1]["permissions"] = "0"
     with pytest.raises(Problem):
         asyncio.run(scan(reader(data), "2"))
+
+
+def test_unknown_setting_and_recovered_registry(tmp_path):
+    data = inventory()
+    data[""]["new_config"] = True
+    src = asyncio.run(scan(reader(data), "1", tmp_path))
+    assert src.issues == ["guild 1 unsupported property new_config"]
+    with pytest.raises(Problem):
+        State(tmp_path).guard("7", "1")

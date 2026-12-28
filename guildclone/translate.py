@@ -182,3 +182,37 @@ def identities(
     ):
         raise Problem("Unknown, conflicting or duplicate resource mapping")
     return out
+
+
+# Server-maintained data can be retained for diagnosis without treating e.g.
+# creation timestamps, owners and boost counts as writable configuration.
+OBSERVED = {
+    "guild": "icon_hash owner owner_id permissions region application_id widget_enabled widget_channel_id mfa_level max_presences max_members vanity_url_code premium_tier premium_subscription_count max_video_channel_users max_stage_video_channel_users approximate_member_count approximate_presence_count welcome_screen nsfw_level nsfw incidents_data joined_at large unavailable member_count lazy _bot_position _bot_id",
+    "roles": "position managed tags flags",
+    "channels": "last_message_id last_pin_timestamp permissions total_message_sent message_count member_count",
+    "emojis": "user animated available require_colons managed",
+    "stickers": "type format_type available user sort_value pack_id asset",
+    "sounds": "user user_id available",
+    "rules": "creator_id",
+}
+
+
+def unhandled(snap: Snapshot) -> list[str]:
+    result = []
+    groups = {
+        **snap.items,
+        "guild": [snap.guild],
+        **{k: [v] for k, v in snap.settings.items()},
+    }
+    for kind, group in groups.items():
+        known = set(FIELDS[kind].split() + OBSERVED.get(kind, "").split()) | {
+            "id",
+            "guild_id",
+            "features",
+        }
+        for obj in group:
+            for key in sorted(obj.keys() - known):
+                result.append(
+                    f"{kind} {obj.get('id', kind)} unsupported property {key}"
+                )
+    return result

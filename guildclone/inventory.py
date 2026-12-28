@@ -2,6 +2,7 @@ from pathlib import Path
 
 from .api import PATHS, Failure, Reader
 from .models import SETTINGS, Asset, Problem, Row, Snapshot, atomic, digest
+from .translate import unhandled
 
 
 def asset_paths(guild: Row, items: dict[str, list[Row]]) -> dict[str, str]:
@@ -130,6 +131,7 @@ async def scan(
         snap.assets[key] = asset
         if root:
             atomic(root / "assets" / asset.sha256, data)
+    snap.issues.extend(unhandled(snap))
     if root:
         atomic(root / "snapshot.json", snap.model_dump_json(indent=2).encode())
     return snap
