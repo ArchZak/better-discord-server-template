@@ -44,3 +44,9 @@ This is an API feasibility inventory for bot accounts. It describes what Discord
 ## Client constraints
 
 [discord.py](https://discordpy.readthedocs.io/en/stable/api.html) exposes guild operations and typed channel models. A cached role or member lookup can be incomplete. A single role calculation omits member-specific overrides. Compare raw overwrite inputs independently from resolved access. Respect [Discord rate limits](https://docs.discord.com/developers/topics/rate-limits), including retry delays and per-guild emoji limits. A lost response to a create request leaves the outcome uncertain.
+
+## Template compatibility
+
+[Discord's template guide](https://support.discord.com/hc/en-us/articles/360041033511-Server-Templates) documents a ceiling of 1,000 channel-level role overwrites and exclusions for community channel types. The [template API](https://docs.discord.com/developers/resources/guild-template) represents a partial guild with placeholder identities. Neither specifies member overwrite coverage. Direct channel creation avoids submitting an aggregate template. Individual endpoint and guild limits still apply.
+
+A regression fixture should distribute more than 1,000 distinct channel and role pairs across many channels, then verify each pair independently. Include synchronized children, one unsynchronized exception, and additional member entries. Removing a single deny must fail verification even if the displayed parity percentage rounds to 100%.

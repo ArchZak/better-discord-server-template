@@ -31,3 +31,15 @@ _Avoid_: Role permissions
 **Structural parity**:
 Agreement between source and destination resources, settings, relationships, and access rules after accounting for equivalent identities.
 _Avoid_: Successful creation
+
+**Resource mapping**:
+A correspondence between one source resource and its counterpart in a particular destination guild.
+_Avoid_: Name match
+
+**Destination extra**:
+A destination resource with no source counterpart. Extras count as differences when measuring structural parity.
+_Avoid_: Orphan
+
+**Permission gap**:
+An access rule or dependency that cannot be reproduced or verified, such as a member-specific deny for someone absent from the destination.
+_Avoid_: Minor mismatch
