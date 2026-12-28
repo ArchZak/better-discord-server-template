@@ -18,9 +18,18 @@ def payload(
     if op.action == "delete":
         return {}, None
     if op.action == "order":
+        absent = (
+            [r["position"] for r in src.items["roles"] if r["id"] not in ids]
+            if kind == "roles"
+            else []
+        )
         return {
             "_order": [
-                {"id": ids[r["id"]], "position": r["position"]}
+                {
+                    "id": ids[r["id"]],
+                    "position": r["position"]
+                    - sum(pos < r["position"] for pos in absent),
+                }
                 for r in ordered(src, kind)
                 if r["id"] in ids and r["id"] != src.id and not r.get("managed")
             ]
@@ -38,7 +47,32 @@ def payload(
         body["features"] = sorted(
             set(dst.guild["features"]) - FEATURES | set(body["features"])
         )
+    if kind == "roles" and "colors" not in body and "colors" in op.fields:
+        raise Problem("Invalid color payload")
+    if (
+        kind == "roles"
+        and old.get("colors", {}).get("secondary_color")
+        and "ENHANCED_ROLE_COLORS" not in dst.guild["features"]
+        and op.action == "create"
+    ):
+        body["colors"] = {
+            "primary_color": old["colors"]["primary_color"],
+            "secondary_color": None,
+            "tertiary_color": None,
+        }
+    if kind == "roles" and op.action == "create":
+        for k in ("icon", "unicode_emoji"):
+            if not body.get(k):
+                body.pop(k, None)
     if kind == "channels":
+        if old["type"] in (4, 13):
+            body.pop("flags", None)
+        if old["type"] in (4, 16):
+            body.pop("nsfw", None)
+        if old["type"] in (4, 5):
+            body.pop("rate_limit_per_user", None)
+        if old["type"] in (2, 4, 13):
+            body.pop("topic", None)
         if op.action == "edit":
             body.pop("type", None)
         if old["type"] == 4:

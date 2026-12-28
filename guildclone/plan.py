@@ -111,6 +111,11 @@ def build(
         omit.setdefault(key, set()).add(field)
         p.issues.append(f"{key} {field} {reason}")
 
+    role_keys = set(src.index("roles"))
+    managed_top = dst.guild["_bot_position"] - (len(extras["roles"]) if clean else 0)
+    managed_top += sum(
+        not r["managed"] and r["id"] not in ids for r in src.items["roles"]
+    )
     for r in src.items["roles"]:
         key = r["id"]
         if r["managed"]:
@@ -120,6 +125,17 @@ def build(
                 p.blockers.append(f"Managed permissions differ {key}")
         elif key in ids and dst.index("roles")[ids[key]]["position"] >= top:
             p.blockers.append(f"Role {key} beyond bot hierarchy")
+        if not r["managed"] and key != src.id and r["position"] >= managed_top:
+            if allow_missing and any(
+                m["managed"] and m["id"] not in ids for m in src.items["roles"]
+            ):
+                p.issues.append(
+                    f"Role {key} needs compacted positions until managed roles exist"
+                )
+            else:
+                p.blockers.append(
+                    f"Requested role {key} must be below the destination bot"
+                )
         if (r.get("icon") or r.get("unicode_emoji")) and "ROLE_ICONS" not in features:
             ignore(key, "icon", "requires ROLE_ICONS")
             omit[key].add("unicode_emoji")
@@ -177,6 +193,11 @@ def build(
         key = c["id"]
         if c["type"] not in (0, 2, 4, 5, 13, 15, 16):
             skip(c, "unsupported channel type", True)
+        if any(
+            o["type"] == 0 and o["id"] not in role_keys
+            for o in c["permission_overwrites"]
+        ):
+            p.blockers.append(f"{key} overwrite references a non-role")
         missing = [
             o["id"]
             for o in c["permission_overwrites"]
@@ -197,11 +218,43 @@ def build(
             if c["type"] == 13
             else max(
                 [96000, 128000, 256000, 384000][dst.guild["premium_tier"]],
-                128000 if "VIP_REGIONS" in features else 0,
+                384000 if "VIP_REGIONS" in features else 0,
             )
         )
         if c.get("bitrate", 0) > bitrate:
             ignore(key, "bitrate", "boost required")
+    for category in (
+        r for r in src.items["channels"] if r["type"] == 4 and r["id"] in ids
+    ):
+        existing = (
+            sum(c.get("parent_id") == ids[category["id"]] for c in extras["channels"])
+            if not clean
+            else 0
+        )
+        if (
+            existing
+            + sum(c.get("parent_id") == category["id"] for c in src.items["channels"])
+            > 50
+        ):
+            p.blockers.append(
+                f"Destination category {category['id']} would exceed 50 children"
+            )
+    onboarding = src.settings.get("onboarding", {})
+    if onboarding.get("enabled") and onboarding.get("mode", 0) == 0:
+        from .permissions import effective
+
+        defaults = onboarding.get("default_channel_ids", [])
+        channels = src.index("channels")
+        everyone = {src.id: int(src.index("roles")[src.id]["permissions"])}
+        writable = sum(
+            key in channels
+            and effective(src.id, everyone, (), channels[key]) & 3072 == 3072
+            for key in defaults
+        )
+        if len(defaults) < 7 or writable < 5:
+            p.blockers.append(
+                "Onboarding needs seven defaults and five writable by everyone"
+            )
     counts = {}
     for rule in dst.items["rules"]:
         t = rule["trigger_type"]
@@ -245,6 +298,15 @@ def build(
             and f not in omit.get(key, set())
             and (f not in actual or actual[f] != v)
         ]
+        if kind == "onboarding" and changed:
+            changed = list(desired)
+        if (
+            kind == "channels"
+            and current
+            and "parent_id" in changed
+            and "permission_overwrites" not in changed
+        ):
+            changed.append("permission_overwrites")
         if kind == "rules" and current and "trigger_type" in changed:
             p.issues.append(f"{key} trigger immutable")
             return
@@ -335,4 +397,16 @@ def build(
     for kind in src.settings:
         if src.settings[kind]:
             schedule(kind, kind)
+    if any(
+        op.action in ("delete", "edit", "order")
+        and (
+            op.action != "order"
+            or any(
+                r["id"] in ids and r["id"] != src.id and not r.get("managed")
+                for r in src.items[op.kind]
+            )
+        )
+        for op in p.operations
+    ):
+        p.destructive = True
     return p

@@ -55,6 +55,7 @@ class Sim:
                 self.target.index(kind)[r["id"]].update(r)
             if kind == "roles":
                 self.target.index("roles")["92"]["position"] = 22
+                self.target.guild["_bot_position"] = 22
             return {}
         assert action == "create"
         item = dict(body, id=str(1000 + self.target.count()))
@@ -139,3 +140,93 @@ def test_references():
         project("channels", {"topic": "<#301> <@&100> <:a:500>"}, src, ids)["topic"]
         == "<#401> <@&200> <:a:600>"
     )
+
+
+def test_resume_from_confirmed_checkpoint(tmp_path):
+    src, dst = fixture()
+    state = State(tmp_path)
+    api = Mock(get=AsyncMock(side_effect=lambda *_: dst.items["channels"]))
+    ids = identities(src, dst, {}, {})
+
+    def interrupt(op):
+        if len(dst.items["channels"]) == 12:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        asyncio.run(
+            execute(
+                build(src, dst, ids),
+                src,
+                dst,
+                ids,
+                state,
+                Sim(dst),
+                api,
+                tmp_path,
+                interrupt,
+            )
+        )
+    state.db.close()
+    state = State(tmp_path)
+    ids = identities(src, dst, state.mappings("1", "2"), {})
+    plan = build(src, dst, ids)
+    assert len([o for o in plan.operations if o.action == "create"]) == 39
+    asyncio.run(
+        execute(plan, src, dst, ids, state, Sim(dst), api, tmp_path, lambda _: None)
+    )
+    assert compare(src, dst, ids)["success"]
+
+
+def test_managed_roles_and_quarantine():
+    src, dst = fixture()
+    src.items["roles"].append(dict(role("80"), managed=True, tags={"bot_id": "888"}))
+    src.items["channels"][0]["permission_overwrites"].append(
+        dict(id="80", type=0, deny="1024", allow="0")
+    )
+    ids = identities(src, dst, {}, {})
+    assert build(src, dst, ids).blockers
+    partial = build(src, dst, ids, True)
+    assert len(partial.deferred) == 51
+    assert all(op.kind != "channels" for op in partial.operations)
+
+
+def test_forum_payload_and_asset(tmp_path):
+    from guildclone.models import Asset, digest
+    from guildclone.plan import Operation
+    from guildclone.restore import payload
+
+    src, dst = fixture()
+    asset = Asset(sha256=digest(b"test"), size=4, mime="image/png")
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / asset.sha256).write_bytes(b"test")
+    src.assets["77"] = asset
+    src.items["emojis"].append({"id": "77", "name": "ok", "roles": ["100"]})
+    ids = {"100": "222", "77": "88", "300": "444"}
+    body, _ = payload(
+        src, dst, ids, Operation("emojis", "create", "77", ["name", "roles"]), tmp_path
+    )
+    assert body == {
+        "name": "ok",
+        "roles": ["222"],
+        "image": "data:image/png;base64,dGVzdA==",
+    }
+    forum = src.items["channels"][1]
+    forum.update(
+        type=15,
+        available_tags=[dict(id="3200", name="status", emoji_id="77", emoji_name=None)],
+        default_reaction_emoji=dict(emoji_id="77"),
+    )
+    body, _ = payload(
+        src,
+        dst,
+        ids,
+        Operation(
+            "channels",
+            "create",
+            "301",
+            ["type", "parent_id", "available_tags", "default_reaction_emoji"],
+        ),
+        tmp_path,
+    )
+    assert body["parent_id"] == "444" and body["available_tags"][0]["emoji_id"] == "88"
+    assert "id" not in body["available_tags"][0]
