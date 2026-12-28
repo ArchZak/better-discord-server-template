@@ -152,10 +152,15 @@ async def execute(
         token = state.begin(src.id, dst.id, run, kind, key, op.action)
         try:
             result = await writer.send(kind, op.action, dest, body, token, file)
-        except Failure as exc:
-            if exc.status < 500:
+        except Exception as exc:
+            rejected = isinstance(exc, Failure) and exc.status < 500
+            if rejected:
                 state.finish(token, status="rejected")
-            raise
+            reason = str(exc) if isinstance(exc, Problem) else type(exc).__name__
+            context = f"{op.action} {kind} {key}, operation {token}"
+            if op.action == "create" and not rejected:
+                context += " (outcome uncertain)"
+            raise Problem(f"{context} failed with {reason}") from None
         if op.action == "create":
             dest = result["sound_id" if kind == "sounds" else "id"]
             ids[key] = dest

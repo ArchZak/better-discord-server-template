@@ -276,3 +276,30 @@ def test_community_order_and_guild_bindings(tmp_path):
         tmp_path,
     )
     assert welcome["welcome_channels"][0]["channel_id"] == "250"
+
+
+def test_ambiguous_failure_is_sanitized_and_blocks_replay(tmp_path):
+    src, dst = fixture()
+    state = State(tmp_path)
+    ids = identities(src, dst, {}, {})
+    plan = build(src, dst, ids)
+    writer = Sim(dst)
+    writer.send = AsyncMock(
+        side_effect=RuntimeError("fake-credential and private topic")
+    )
+
+    def attempt():
+        asyncio.run(
+            execute(
+                plan, src, dst, ids, state, writer, Mock(), tmp_path, lambda _: None
+            )
+        )
+
+    with pytest.raises(Problem) as error:
+        attempt()
+    message = str(error.value)
+    assert "create roles 100" in message and state.uncertain("2")[0][0] in message
+    assert "fake-credential" not in message and "private topic" not in message
+    with pytest.raises(Problem, match="Reconcile"):
+        attempt()
+    writer.send.assert_awaited_once()

@@ -90,9 +90,12 @@ def parser() -> argparse.ArgumentParser:
 
 def summarize(base: Path, result: Row) -> int:
     report(base, result)
-    out.print(
-        f"Verified {result['restored']}/{result['exported']} resources. Parity {result['parity']}%. Permission discrepancies {result['permission_discrepancies']}."
-    )
+    if result["parity"] is None:
+        out.print("Verification unavailable. Inspect failed operations.", style="red")
+    else:
+        out.print(
+            f"Verified {result['restored']}/{result['exported']} resources. Parity {result['parity']}%. Permission discrepancies {result['permission_discrepancies']}."
+        )
     out.print("Reports", base / "reports" / result["target"])
     out.print(
         "Full parity" if result["success"] else "Incomplete",
@@ -214,8 +217,14 @@ async def run(
         fresh = await scan(api, target)
     except Exception as exc:
         failures.append("Post-restore inventory unavailable " + type(exc).__name__)
-        result = compare(src, dst, ids, plan.issues, failures)
-        result.update(
+        result = dict(
+            source=src.id,
+            target=target,
+            exported=src.count(),
+            failed=failures,
+            unsupported=plan.issues,
+            success=False,
+            excluded=EXCLUDED,
             restored=0,
             parity=None,
             differences=[],
