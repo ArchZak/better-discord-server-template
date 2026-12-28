@@ -25,7 +25,7 @@ pixi run experiment run basic --live --confirm TARGET_ID
 pixi run experiment report
 ```
 
-Only `seed` changes the lab source. It creates missing fixture resources. After a timeout, inspect the server and audit log before retrying. Seeding is cumulative. The scenario argument checks that its fixture is present, and restoration covers the entire server. Run basic first for an isolated baseline.
+Only `seed` changes the lab source. It creates missing fixture resources and makes tied fixture role positions explicit, preserving their relative order. It refuses to reorder unrelated roles. After a timeout, inspect the server and audit log before retrying. Seeding is cumulative. The scenario argument checks that its fixture is present, and restoration covers the entire server. Run basic first for an isolated baseline.
 
 | Scenario | Added resources |
 | --- | --- |

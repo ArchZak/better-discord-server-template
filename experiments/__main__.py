@@ -26,7 +26,7 @@ from guildclone.state import State
 from guildclone.translate import identities
 from guildclone.verify import compare, report
 
-from .seed import SCENARIOS, SOURCE, TARGET, pending, seed
+from .seed import SCENARIOS, SOURCE, TARGET, fixture_order, pending, seed
 
 BASE = Path("data/experiments")
 
@@ -89,7 +89,30 @@ async def experiment(args, lab, state, api, token, folder, stats):
     if args.command == "seed":
         with timed(stats, "seed"):
             stats["created"] = await seed(api.session, token, src, args.scenario)
-            if pending(await scan(api, src.id), args.scenario)[1]:
+            seeded = await scan(api, src.id)
+            if positions := fixture_order(seeded):
+                # Discord rejects positions above the bot's current numeric
+                # position. Reinsert tied roles at their shared position, top first.
+                roles = seeded.index("roles")
+                moves = [
+                    dict(id=p["id"], position=roles[p["id"]]["position"])
+                    for p in reversed(positions)
+                ]
+                try:
+                    await api.client.http.move_role_position(
+                        int(src.id), moves, reason="guildclone-fixture-order"
+                    )
+                except discord.HTTPException as exc:
+                    raise Problem(
+                        f"Role order HTTP {exc.status}, code {exc.code}"
+                    ) from None
+                seeded = await scan(api, src.id)
+                if any(
+                    seeded.index("roles")[p["id"]]["position"] != p["position"]
+                    for p in positions
+                ) or fixture_order(seeded):
+                    raise Problem("Fixture ordering failed")
+            if pending(seeded, args.scenario)[1]:
                 raise Problem("Incomplete fixture")
         return True
     if missing:

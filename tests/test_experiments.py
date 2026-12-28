@@ -194,3 +194,19 @@ def test_seeder_resolves_ids_and_retries_only_rate_limits():
     with pytest.raises(Problem, match="503"):
         asyncio.run(seed(session, "dummy", src, "basic"))
     session.post.assert_called_once()
+
+
+def test_tied_lab_roles():
+    from experiments.seed import fixture_order
+
+    src = lab_data("basic")
+    assert fixture_order(src) == []
+    for role in src.items["roles"][1:]:
+        role["position"] = 1
+    # Discord resolves ties with older (lower ID) roles above newer ones.
+    assert fixture_order(src) == [
+        dict(id=str(105 - i), position=i) for i in range(1, 6)
+    ]
+    src.items["roles"][-1]["name"] = "unrelated"
+    with pytest.raises(Problem):
+        fixture_order(src)

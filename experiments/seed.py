@@ -1,4 +1,4 @@
-"""Additive test fixtures. Only the dedicated lab source accepts setup POSTs."""
+"""Dedicated lab source setup for fixtures and role ordering."""
 
 import asyncio
 
@@ -135,3 +135,30 @@ async def seed(session, token, src, name):
         else:
             raise Problem("Fixture rate limit retries exhausted")
     return len(tasks)
+
+
+def fixture_order(src):
+    """Expand tied positions without changing the effective lab role order."""
+    from guildclone.plan import ordered
+
+    roles = ordered(src, "roles")
+    if len({r["position"] for r in roles}) == len(roles):
+        return []
+    if (
+        src.guild["name"] != SOURCE
+        or roles[-1].get("tags", {}).get("bot_id") != src.guild["_bot_id"]
+        or roles[0]["id"] != src.id
+    ):
+        raise Problem("Expected the lab bot above all fixture roles")
+    allowed = {
+        body["name"]
+        for name in SCENARIOS
+        for kind, body in fixture(name, src.id, src.guild["owner_id"])
+        if kind == "roles"
+    }
+    if any(
+        r["managed"] or r["name"] not in allowed or int(r["permissions"])
+        for r in roles[1:-1]
+    ):
+        raise Problem("Refusing to reorder non-fixture roles")
+    return [dict(id=r["id"], position=i) for i, r in enumerate(roles[1:-1], 1)]
