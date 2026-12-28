@@ -27,3 +27,7 @@ Export durable settings, assets, roles, categories, channels including community
 ## Recovery
 
 Serialize writers for each destination. Persist intent before each mutation. Retry rate-limited operations after Discord's delay and use bounded exponential backoff for safe transient retries. Recheck uncertain writes before replay. A crash between remote creation and local commit requires reconciliation before another create. Resume from observed state and durable mappings, never name equality.
+
+## Approved options
+
+Store state.sqlite3, snapshots/<source>/<timestamp>/ and reports/<target>/ under data/. Strict permission preflight is the default. With --allow-missing-principals, defer affected resources and their dependencies, persist pending overwrites and retry on later runs. Never create a channel with a reduced overwrite set. Report feature gaps as incomplete and retry after capacity changes. Optional --clean requires explicit confirmation before removing unmapped channels and ordinary roles. Compare observed role sets, conflicting combinations and individual roles alongside exact raw inputs.

@@ -1,0 +1,24 @@
+[workspace]
+authors = ["ArchZak <izear21@gmail.com>"]
+channels = ["conda-forge"]
+name = "better-discord-server-template"
+platforms = ["osx-arm64"]
+version = "0.1.0"
+
+[tasks]
+export = "python -m guildclone export"
+restore = "python -m guildclone restore"
+verify = "python -m guildclone verify"
+test = "python -m pytest -q"
+lint = "ruff check"
+format = "ruff format"
+
+[dependencies]
+python = "3.12.*"
+pytest = ">=8"
+ruff = ">=0.9"
+pydantic = ">=2.10,<3"
+rich = ">=13"
+
+[pypi-dependencies]
+"discord.py" = ">=2.6,<3"
