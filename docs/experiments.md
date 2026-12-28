@@ -25,14 +25,22 @@ pixi run experiment run basic --live --confirm TARGET_ID
 pixi run experiment report
 ```
 
-Only `seed` changes the lab source. It creates missing fixture resources. It leaves tied positions intact. Restore and verification compare role ranks using Discord’s ID tie-breaker. After a timeout, inspect the server and audit log before retrying. Seeding is cumulative. The scenario argument checks that its fixture is present, and restoration covers the entire server. Run basic first for an isolated baseline.
+Only `seed` changes the lab source. It creates missing fixture resources and leaves tied positions intact. Restore and verification compare role ranks using Discord’s ID tie-breaker. After a timeout, inspect the server and audit log before retrying. Seeding is cumulative. The scenario argument checks that its fixture is present, and restoration covers the entire server. Run basic first for an isolated baseline.
 
 | Scenario | Added resources |
 | --- | --- |
 | basic | Five roles, three categories and ten text channels |
 | permissions | Five roles and ten private rooms with opposing role overrides and an owner override |
-| large | 51 rooms with 21 role overwrites each, totaling 1,071 |
-| community | Forum channels and a disabled keyword rule. Enable Community on the source first |
+| large | 51 rooms with 1,071 role and 51 member overwrites. Fifty rooms inherit matching category overwrites and one differs |
+| community | Ten forums with two tags each and a disabled AutoMod keyword rule |
+
+For a fresh lab source, enable Community with the explicit setup flag. This creates a read-only rules channel and a restricted updates channel, enables the explicit media filter for all members, raises verification to at least Low and sets notifications to mentions only. The restore also enables Community on the destination. Neither operation enables discovery.
+
+```sh
+pixi run experiment seed community --live --enable-community --confirm SOURCE_ID
+pixi run experiment plan community --live
+pixi run experiment run community --live --confirm TARGET_ID
+```
 
 The first plan pairs unique matching default text and voice channels and categories. Other mappings come from the restore database. **A successful restore copies the source name onto the destination.** Use IDs to distinguish them. No experiment invokes cleanup. Add `--sandbox` to plan and run and confirm the sandbox ID to use the alternate destination.
 
@@ -45,3 +53,20 @@ A run stops before writes on plan blockers or unsupported findings. After restor
 For a practical check, assign a non-admin tester the permissions fixture's member role on both servers. They should see room 0 and be unable to see room 1. Add the muted role and verify the explicit member allow still permits sending in room 0. Check both clients before removing the roles. The owner bypasses channel restrictions.
 
 For recovery testing, interrupt a sandbox restore and preview again. For uncertain creates follow [the recovery procedure](../README.md#recover-after-interruption) using a separate CLI config with `directory = "data/experiments"` and the experiment snapshot. Keep the normal CLI and runner sequential. Never delete the mapping database to unblock a run.
+
+## Live validation
+
+These results come from one private lab. Each row includes the fixtures already seeded. All four passing runs reported zero permission discrepancies, an unchanged source during restoration and an empty repeat plan.
+
+| Scenario | Resources matched | Checks passed |
+| --- | ---: | ---: |
+| Basic | 27 / 27 | 409 / 409 |
+| Permissions | 45 / 45 | 891 / 891 |
+| Large | 120 / 120 | 5,328 / 5,328 |
+| Community | 142 / 142 | 6,619 / 6,619 |
+
+The first basic run exposed tied role positions. After an initial lab workaround, the permissions and larger runs exercised the general hierarchy fix with tied source roles intact. A subsequent Community run on the target executed zero operations.
+
+In the sandbox, the restore stopped after 12 confirmed role creations. The next preview dropped from 138 to 126 operations and recovery produced no duplicates. The first comparison flagged one ordering difference across unrelated channel groups. After correcting the verifier, a fresh comparison passed without further Discord writes.
+
+A temporary extra view denial on a sandbox role produced three failures covering the raw overwrite, category synchronization and effective access. One channel edit restored all 6,619 checks. These checks use live guild data and simulated role combinations. A separate non-admin client session is still needed to validate the user experience.

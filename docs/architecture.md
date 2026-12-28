@@ -24,6 +24,12 @@ Export durable settings, assets, roles, categories, channels including community
 5. Apply remaining guild references and branding, widget settings, AutoMod, welcome and onboarding after their referenced resources exist.
 6. Compare raw permission inputs, hierarchy, synchronization and effective access for equivalent role sets and member exceptions. Track missing, extra, mismatched, unsupported and failed items separately. A rounded percentage never determines success.
 
+## Identity and verification
+
+Resolve managed roles using bot identity or the booster tag before applying saved mappings. Compare hierarchy ranks after sorting tied positions by Discord role ID. Preserve the raw positions in the snapshot. Verify raw channel positions and relative order among siblings in the same text or voice group.
+
+Resolve forum tags, onboarding prompts and options within the mapped parent. Keep durable IDs through renames and reordering. Pair previously unbound entries only when the sibling label is unambiguous. Discord can provision an AutoMod rule when Community is enabled. Check the live rules before creating another rule with the same single-rule trigger and stop on conflicting settings.
+
 ## Recovery
 
 Serialize writers for each destination. Persist intent before each mutation. Retry rate-limited operations after Discord's delay and use bounded exponential backoff for safe transient retries. Recheck uncertain writes before replay. A crash between remote creation and local commit requires reconciliation before another create. Resume from observed state and durable mappings, never name equality.

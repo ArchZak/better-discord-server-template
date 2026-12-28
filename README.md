@@ -57,7 +57,7 @@ Backups and reports can contain private channel topics, member IDs, role combina
 
 ## Restoration policy
 
-- By default, a missing member or managed role blocks writes. Provision integrations and members independently. Bot roles match by bot identity and booster roles by the Discord tag. Ordinary roles and channels are never adopted by name.
+- By default, a missing member or managed role blocks writes. Provision integrations and members independently. Bot roles match by bot identity and booster roles by the Discord tag. Saved and explicit mappings cannot override those checks. Ordinary roles and channels are never adopted by name.
 - `--allow-missing-principals` records unresolved overwrites and defers entire new channels and descendants that need them. A gap on an already mapped channel remains blocking. Rerun after the missing principals exist. Review the incomplete report before granting access.
 - Unmapped destination resources, including starter channels, are preserved and reported as extras. Use explicit mappings to adopt them. `--clean` requests deletion of **all unmapped destination channels and ordinary roles**, including channel contents. Preview it with `--dry-run --clean`. Deletion is irreversible. Never use it to recover from a lost mapping database.
 - Destructive plans require interactive confirmation or `--confirm-target TARGET_ID`. This flag confirms the current plan, including deletion if combined with `--clean`. The CLI assumes a fresh target. Everyone and category edits can affect existing resources indirectly.
@@ -88,6 +88,6 @@ pixi run lint
 pixi run format --check
 ```
 
-The suite uses synthetic inventories and mocked transport. The large fixture covers 1,071 channel-level overwrites, interruption and resumption, a no-op second restore and detection of a removed deny. A basic live Discord restore reached full parity after reconciling tied role positions. Larger live scenarios remain unverified. Discord can reject fields based on guild eligibility, changing quotas or API behavior that fixtures cannot reproduce.
+The suite uses synthetic inventories and mocked transport. The large fixture covers 1,071 channel-level overwrites, interruption and resumption, a no-op second restore and detection of a removed deny. GitHub Actions runs offline checks on Ubuntu and macOS. Live tests in private servers reached full parity for the basic, permissions, large and Community fixtures. The cumulative restore passed 6,619 checks across 142 resources. Discord can reject fields based on guild eligibility, changing quotas or API behavior that fixtures cannot reproduce.
 
 For opt-in tests against private Discord servers, see [Live Discord experiments](docs/experiments.md).
