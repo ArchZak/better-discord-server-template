@@ -160,3 +160,37 @@ def test_private_token(tmp_path, monkeypatch):
     assert runner.bot_token() == "dummy"
     monkeypatch.setenv("DISCORD_EXPERIMENT_BOT_TOKEN", "override")
     assert runner.bot_token() == "override"
+
+
+def test_seeder_resolves_ids_and_retries_only_rate_limits():
+    from .test_transport import Response
+
+    data = inventory()
+    data[""]["name"] = SOURCE
+    src = asyncio.run(scan(reader(data), "1"))
+    session = Mock()
+
+    class JsonResponse(Response):
+        async def json(self):
+            return self.payload
+
+    session.post.side_effect = [
+        JsonResponse(429, {"retry_after": 0.5}),
+        *[JsonResponse(201, {"id": str(100 + i)}) for i in range(18)],
+    ]
+    with patch("experiments.seed.asyncio.sleep", new_callable=AsyncMock) as sleep:
+        assert asyncio.run(seed(session, "dummy", src, "permissions")) == 18
+        sleep.assert_awaited_once_with(0.5)
+    calls = session.post.call_args_list
+    assert all(
+        "/guilds/1/" in call.args[0] and not call.kwargs["allow_redirects"]
+        for call in calls
+    )
+    room = calls[9].kwargs["json"]
+    assert room["parent_id"] == "105"
+    assert [o["id"] for o in room["permission_overwrites"]] == ["1", "100", "104", "20"]
+    session.post.reset_mock()
+    session.post.side_effect = [JsonResponse(503, {})]
+    with pytest.raises(Problem, match="503"):
+        asyncio.run(seed(session, "dummy", src, "basic"))
+    session.post.assert_called_once()
