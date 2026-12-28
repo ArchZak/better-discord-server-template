@@ -350,3 +350,30 @@ def test_nested_identity_tracks_parent_not_list_position():
     remote["available_tags"].append(dict(id="4", name="new"))
     with pytest.raises(Problem, match="Ambiguous"):
         nested(tags, remote, {})
+
+
+def test_tied_source_roles_survive_restore_and_rerun(tmp_path):
+    from guildclone.plan import ordered
+
+    src, dst = fixture()
+    for r in src.items["roles"][1:]:
+        r["position"] = 1
+    state = State(tmp_path)
+    ids = identities(src, dst, {}, {})
+    api = Mock(get=AsyncMock(side_effect=lambda *_: dst.items["channels"]))
+    plan = build(src, dst, ids)
+    assert not plan.blockers
+    asyncio.run(
+        execute(plan, src, dst, ids, state, Sim(dst), api, tmp_path, lambda _: None)
+    )
+    assert [r["id"] for r in ordered(dst, "roles")] == [
+        ids[r["id"]] for r in ordered(src, "roles")
+    ]
+    assert compare(src, dst, ids)["success"]
+    assert not build(src, dst, ids).operations
+    for r in dst.items["roles"][1:]:
+        r["position"] = 1
+    dst.guild["_bot_position"] = 1
+    resume = build(src, dst, ids)
+    assert not resume.blockers
+    assert [op.key for op in resume.operations] == ["expand-ties", "roles"]

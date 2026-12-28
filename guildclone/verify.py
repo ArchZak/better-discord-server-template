@@ -8,7 +8,7 @@ from rich.table import Table
 
 from .models import Row, Snapshot, atomic, save_json
 from .permissions import effective, raw, synced
-from .plan import ordered, rows
+from .plan import ordered, role_ranks, rows
 from .translate import COMPARE_ONLY, Unresolved, project
 
 EXCLUDED = [
@@ -57,6 +57,7 @@ def compare(
                 )
             )
 
+    source_rank, target_rank = role_ranks(src), role_ranks(dst)
     left = src.index("channels")
     right = dst.index("channels")
     sr = {r["id"]: int(r["permissions"]) for r in src.items["roles"]}
@@ -185,7 +186,7 @@ def compare(
                     kind,
                     key,
                     "position",
-                    obj["position"] == current["position"],
+                    source_rank[key] == target_rank[current["id"]],
                     "hierarchy position differs",
                     True,
                 )

@@ -41,6 +41,11 @@ def ordered(s: Snapshot, kind: str) -> list[Row]:
     )
 
 
+def role_ranks(snap: Snapshot) -> dict[str, int]:
+    """Discord breaks position ties by placing older roles higher."""
+    return {r["id"]: rank for rank, r in enumerate(ordered(snap, "roles"))}
+
+
 def limits(dst: Snapshot) -> dict[str, int]:
     tier = dst.guild["premium_tier"]
     return {
@@ -77,7 +82,16 @@ def build(
                         f"{kind} {key} cannot restore differing property {field_name}"
                     )
     known = set(ids.values())
-    top = dst.guild["_bot_position"]
+    source_rank, target_rank = role_ranks(src), role_ranks(dst)
+    top = max(
+        (
+            target_rank[r["id"]]
+            for r in dst.items["roles"]
+            if r["position"] == dst.guild["_bot_position"]
+            and r.get("tags", {}).get("bot_id") == dst.guild["_bot_id"]
+        ),
+        default=dst.guild["_bot_position"],
+    )
     extras = {
         k: [r for r in dst.items[k] if r["id"] not in known and not r.get("managed")]
         for k in ("channels", "roles")
@@ -85,7 +99,7 @@ def build(
     if clean:
         for kind, extra in extras.items():
             for r in sorted(extra, key=lambda r: r.get("type") == 4):
-                if kind == "roles" and r["position"] >= top:
+                if kind == "roles" and target_rank[r["id"]] >= top:
                     p.blockers.append(f"Cannot clean role {r['id']} above bot")
                 if kind == "channels" and any(
                     c.get("parent_id") == r["id"] and c["id"] in known
@@ -121,7 +135,7 @@ def build(
         p.issues.append(f"{key} {field} {reason}")
 
     role_keys = set(src.index("roles"))
-    managed_top = dst.guild["_bot_position"] - (len(extras["roles"]) if clean else 0)
+    managed_top = top - (len(extras["roles"]) if clean else 0)
     managed_top += sum(
         not r["managed"] and r["id"] not in ids for r in src.items["roles"]
     )
@@ -132,9 +146,9 @@ def build(
                 skip(r, "managed role unavailable", True)
             elif dst.index("roles")[ids[key]]["permissions"] != r["permissions"]:
                 p.blockers.append(f"Managed permissions differ {key}")
-        elif key in ids and dst.index("roles")[ids[key]]["position"] >= top:
+        elif key in ids and target_rank[ids[key]] >= top:
             p.blockers.append(f"Role {key} beyond bot hierarchy")
-        if not r["managed"] and key != src.id and r["position"] >= managed_top:
+        if not r["managed"] and key != src.id and source_rank[key] >= managed_top:
             if allow_missing and any(
                 m["managed"] and m["id"] not in ids for m in src.items["roles"]
             ):
@@ -346,7 +360,11 @@ def build(
             r["id"] not in skipped
             and (
                 r["id"] not in ids
-                or dst.index(kind)[ids[r["id"]]]["position"] != r["position"]
+                or (
+                    target_rank[ids[r["id"]]] != source_rank[r["id"]]
+                    if kind == "roles"
+                    else dst.index(kind)[ids[r["id"]]]["position"] != r["position"]
+                )
             )
             and not r.get("managed")
             for r in src.items[kind]
@@ -355,7 +373,18 @@ def build(
 
     for role in ordered(src, "roles"):
         schedule("roles", role["id"])
+    # New roles can all arrive at position 1. Expand those ties before
+    # sending ranks above the bot's original numeric position.
     order("roles")
+    if (
+        p.operations
+        and p.operations[-1].action == "order"
+        and (
+            top > dst.guild["_bot_position"]
+            or any(op.kind == "roles" and op.action == "create" for op in p.operations)
+        )
+    ):
+        p.operations.insert(-1, Operation("roles", "order", "expand-ties"))
     for kind in ("emojis", "stickers", "sounds"):
         for r in src.items[kind]:
             schedule(kind, r["id"])

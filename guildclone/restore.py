@@ -18,20 +18,27 @@ def payload(
     if op.action == "delete":
         return {}, None
     if op.action == "order":
-        absent = (
-            [r["position"] for r in src.items["roles"] if r["id"] not in ids]
-            if kind == "roles"
-            else []
-        )
+        mapped = [r for r in ordered(src, kind) if r["id"] in ids]
+        if key == "expand-ties":
+            existing = dst.index("roles")
+            return {
+                "_order": [
+                    {
+                        "id": ids[r["id"]],
+                        "position": existing.get(ids[r["id"]], {}).get("position", 1),
+                    }
+                    for r in reversed(mapped)
+                    if not r.get("managed") and r["id"] != src.id
+                ]
+            }, None
         return {
             "_order": [
                 {
                     "id": ids[r["id"]],
-                    "position": r["position"]
-                    - sum(pos < r["position"] for pos in absent),
+                    "position": rank if kind == "roles" else r["position"],
                 }
-                for r in ordered(src, kind)
-                if r["id"] in ids and r["id"] != src.id and not r.get("managed")
+                for rank, r in enumerate(mapped)
+                if r["id"] != src.id and not r.get("managed")
             ]
         }, None
     old = rows(src, kind)[key]
