@@ -1,0 +1,338 @@
+"""A deterministic plan shared by preview and execution."""
+
+from dataclasses import dataclass, field
+
+from .models import Problem, Row, Snapshot
+from .translate import ASSETS, MENTION, Unresolved, project
+
+
+@dataclass
+class Operation:
+    kind: str
+    action: str
+    key: str
+    fields: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Plan:
+    operations: list[Operation] = field(default_factory=list)
+    blockers: list[str] = field(default_factory=list)
+    issues: list[str] = field(default_factory=list)
+    deferred: list[Row] = field(default_factory=list)
+    destructive: bool = False
+
+
+def rows(s: Snapshot, kind: str) -> dict[str, Row]:
+    if kind == "guild":
+        return {kind: s.guild}
+    if kind in s.settings:
+        return {kind: s.settings[kind]}
+    return s.index(kind) if kind in s.items else {}
+
+
+def ordered(s: Snapshot, kind: str) -> list[Row]:
+    return sorted(
+        s.items[kind],
+        key=lambda r: (
+            r["position"],
+            -int(r["id"]) if kind == "roles" else int(r["id"]),
+        ),
+    )
+
+
+def limits(dst: Snapshot) -> dict[str, int]:
+    tier = dst.guild["premium_tier"]
+    return {
+        "channels": 500,
+        "roles": 250,
+        "stickers": max(
+            60 if "MORE_STICKERS" in dst.guild["features"] else 0, [5, 15, 30, 60][tier]
+        ),
+        "sounds": [8, 24, 36, 48][tier],
+        "emojis": max(
+            200 if "MORE_EMOJI" in dst.guild["features"] else 0,
+            [50, 100, 150, 250][tier],
+        ),
+    }
+
+
+def build(
+    src: Snapshot,
+    dst: Snapshot,
+    ids: dict[str, str],
+    allow_missing: bool = False,
+    clean: bool = False,
+) -> Plan:
+    if src.id == dst.id:
+        raise Problem("Source equals destination")
+    p = Plan()
+    known = set(ids.values())
+    top = dst.guild["_bot_position"]
+    extras = {
+        k: [r for r in dst.items[k] if r["id"] not in known and not r.get("managed")]
+        for k in ("channels", "roles")
+    }
+    if clean:
+        for kind, extra in extras.items():
+            for r in sorted(extra, key=lambda r: r.get("type") == 4):
+                if kind == "roles" and r["position"] >= top:
+                    p.blockers.append(f"Cannot clean role {r['id']} above bot")
+                if kind == "channels" and any(
+                    c.get("parent_id") == r["id"] and c["id"] in known
+                    for c in dst.items["channels"]
+                ):
+                    p.blockers.append(
+                        f"Extra category {r['id']} contains a mapped channel"
+                    )
+                p.operations.append(Operation(kind, "delete", r["id"]))
+                p.destructive = True
+    future = dict(ids)
+    for group in src.items.values():
+        for r in group:
+            if not r.get("managed"):
+                future.setdefault(r["id"], r["id"])
+    features = set(dst.guild["features"])
+    community = "COMMUNITY" in src.guild["features"]
+    capacities = limits(dst)
+    skipped = set()
+    omit: dict[str, set[str]] = {}
+
+    def skip(row: Row, reason: str, access: bool = False) -> None:
+        key = row["id"]
+        skipped.add(key)
+        future.pop(key, None)
+        if access and (not allow_missing or key in ids):
+            p.blockers.append(key + " " + reason)
+        else:
+            p.issues.append(key + " " + reason)
+
+    def ignore(key: str, field: str, reason: str) -> None:
+        omit.setdefault(key, set()).add(field)
+        p.issues.append(f"{key} {field} {reason}")
+
+    for r in src.items["roles"]:
+        key = r["id"]
+        if r["managed"]:
+            if key not in ids:
+                skip(r, "managed role unavailable", True)
+            elif dst.index("roles")[ids[key]]["permissions"] != r["permissions"]:
+                p.blockers.append(f"Managed permissions differ {key}")
+        elif key in ids and dst.index("roles")[ids[key]]["position"] >= top:
+            p.blockers.append(f"Role {key} beyond bot hierarchy")
+        if (r.get("icon") or r.get("unicode_emoji")) and "ROLE_ICONS" not in features:
+            ignore(key, "icon", "requires ROLE_ICONS")
+            omit[key].add("unicode_emoji")
+        if (
+            r.get("colors", {}).get("secondary_color")
+            and "ENHANCED_ROLE_COLORS" not in features
+        ):
+            ignore(key, "colors", "enhanced colors unavailable")
+    for name, feat in {
+        "banner": "BANNER",
+        "splash": "INVITE_SPLASH",
+        "discovery_splash": "DISCOVERABLE",
+    }.items():
+        if src.guild.get(name) and feat not in features:
+            ignore("guild", name, "requires " + feat)
+    for name in ("icon", "banner"):
+        if (src.guild.get(name) or "").startswith(
+            "a_"
+        ) and "ANIMATED_" + name.upper() not in features:
+            ignore("guild", name, "animation unavailable")
+    for kind, cap in capacities.items():
+        for anim in [True, False] if kind == "emojis" else [False]:
+
+            def matches(r: Row) -> bool:
+                return kind != "emojis" or bool(r.get("animated")) == anim
+
+            used = sum(matches(r) for r in dst.items[kind]) - (
+                len(extras.get(kind, [])) if clean else 0
+            )
+            for row in src.items[kind]:
+                if not matches(row) or row["id"] in ids or row["id"] in skipped:
+                    continue
+                if row.get("managed"):
+                    skip(row, "managed expression unavailable")
+                elif (
+                    kind in ("emojis", "sounds", "stickers")
+                    and src.assets[row["id"]].size
+                    > (256 if kind == "emojis" else 512) * 1024
+                ):
+                    skip(row, "asset exceeds upload limit")
+                elif (
+                    kind == "stickers"
+                    and row.get("format_type") == 3
+                    and not features & {"VERIFIED", "PARTNERED"}
+                ):
+                    skip(row, "Lottie unavailable")
+                elif used >= cap:
+                    if kind in ("roles", "channels"):
+                        p.blockers.append(f"{kind} capacity {cap} exceeded")
+                    else:
+                        skip(row, f"{kind} capacity {cap} exceeded")
+                else:
+                    used += 1
+    for c in sorted(src.items["channels"], key=lambda c: c["type"] != 4):
+        key = c["id"]
+        if c["type"] not in (0, 2, 4, 5, 13, 15, 16):
+            skip(c, "unsupported channel type", True)
+        missing = [
+            o["id"]
+            for o in c["permission_overwrites"]
+            if o["id"] not in (future if o["type"] == 0 else dst.members)
+        ]
+        if missing or c.get("parent_id") in skipped:
+            skip(c, "missing principals or parent " + ",".join(missing), True)
+            p.deferred.append(c)
+        if len(c["permission_overwrites"]) > 100:
+            p.blockers.append(f"{key} exceeds per-channel overwrite capacity")
+        if (
+            c["type"] == 4
+            and sum(x.get("parent_id") == key for x in src.items["channels"]) > 50
+        ):
+            p.blockers.append(f"{key} category capacity exceeded")
+        bitrate = (
+            64000
+            if c["type"] == 13
+            else max(
+                [96000, 128000, 256000, 384000][dst.guild["premium_tier"]],
+                128000 if "VIP_REGIONS" in features else 0,
+            )
+        )
+        if c.get("bitrate", 0) > bitrate:
+            ignore(key, "bitrate", "boost required")
+    counts = {}
+    for rule in dst.items["rules"]:
+        t = rule["trigger_type"]
+        counts[t] = counts.get(t, 0) + 1
+    for rule in src.items["rules"]:
+        t = rule["trigger_type"]
+        if rule["id"] not in ids:
+            counts[t] = counts.get(t, 0) + 1
+        if (
+            counts[t] > (6 if t == 1 else 1)
+            or len(rule.get("exempt_roles", [])) > 20
+            or len(rule.get("exempt_channels", [])) > 50
+        ):
+            p.blockers.append(f"AutoMod limit for trigger {t}")
+
+    def schedule(
+        kind: str,
+        key: str,
+        only: set[str] | None = None,
+        exclude: set[str] | None = None,
+    ) -> None:
+        row = rows(src, kind)[key]
+        if key in skipped or row.get("managed"):
+            return
+        current = rows(dst, kind).get(ids.get(key, key))
+        try:
+            desired = project(kind, row, src, future)
+        except Unresolved as exc:
+            p.issues.append(f"{kind} {key} {exc}")
+            if kind == "channels":
+                p.blockers.append(f"Unresolved channel dependency {key}")
+            if kind in src.items:
+                future.pop(key, None)
+            return
+        actual = project(kind, current, dst) if current else {}
+        changed = [
+            f
+            for f, v in desired.items()
+            if (only is None or f in only)
+            and f not in (exclude or set())
+            and f not in omit.get(key, set())
+            and (f not in actual or actual[f] != v)
+        ]
+        if kind == "rules" and current and "trigger_type" in changed:
+            p.issues.append(f"{key} trigger immutable")
+            return
+        if (
+            current
+            and kind in ("stickers", "emojis", "sounds")
+            and src.assets[key].sha256 != dst.assets[current["id"]].sha256
+        ):
+            p.issues.append(f"{key} immutable media differs")
+        if kind == "channels" and current and "position" in changed:
+            changed.remove("position")
+        if (
+            current
+            and changed
+            and (
+                kind in ("roles", "channels", "guild", "onboarding", "rules")
+                or any(f in ASSETS.get(kind, ()) for f in changed)
+            )
+        ):
+            p.destructive = True
+        if kind in src.items and not current:
+            p.operations.append(Operation(kind, "create", key, changed))
+        elif changed:
+            p.operations.append(Operation(kind, "edit", key, changed))
+
+    def order(kind: str) -> None:
+        if any(
+            r["id"] not in skipped
+            and (
+                r["id"] not in ids
+                or dst.index(kind)[ids[r["id"]]]["position"] != r["position"]
+            )
+            and not r.get("managed")
+            for r in src.items[kind]
+        ):
+            p.operations.append(Operation(kind, "order", kind))
+
+    for role in ordered(src, "roles"):
+        schedule("roles", role["id"])
+    order("roles")
+    for kind in ("emojis", "stickers", "sounds"):
+        for r in src.items[kind]:
+            schedule(kind, r["id"])
+    late = []
+    for types in ((4,), (0, 2), (5, 13, 15, 16)):
+        if types[0] == 5 and community and "COMMUNITY" not in features:
+            schedule(
+                "guild",
+                "guild",
+                {
+                    "features",
+                    "rules_channel_id",
+                    "public_updates_channel_id",
+                    "verification_level",
+                    "explicit_content_filter",
+                    "default_message_notifications",
+                },
+            )
+        for c in ordered(src, "channels"):
+            if c["type"] not in types:
+                continue
+            topic = bool(MENTION.search(c.get("topic") or ""))
+            schedule("channels", c["id"], exclude={"topic"} if topic else None)
+            if topic and c["id"] not in skipped:
+                late.append(c)
+    order("channels")
+    for c in late:
+        if c["id"] not in ids or project("channels", c, src, future)[
+            "topic"
+        ] != dst.index("channels")[ids[c["id"]]].get("topic"):
+            p.operations.append(Operation("channels", "edit", c["id"], ["topic"]))
+    schedule(
+        "guild",
+        "guild",
+        exclude={
+            "features",
+            "rules_channel_id",
+            "public_updates_channel_id",
+            "verification_level",
+            "explicit_content_filter",
+            "default_message_notifications",
+        }
+        if community and "COMMUNITY" not in features
+        else None,
+    )
+    for rule in src.items["rules"]:
+        schedule("rules", rule["id"])
+    for kind in src.settings:
+        if src.settings[kind]:
+            schedule(kind, kind)
+    return p

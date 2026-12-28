@@ -21,7 +21,12 @@ def inventory(key="1"):
             name="test",
             roles=[
                 role(key, "1024", 0),
-                dict(role("9" + key, "8", 10), managed=True, tags={"bot_id": "55"}),
+                dict(
+                    role("9" + key, "8", 10),
+                    name="bot",
+                    managed=True,
+                    tags={"bot_id": "55"},
+                ),
             ],
             owner_id="20",
             features=[],
