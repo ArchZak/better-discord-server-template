@@ -146,9 +146,31 @@ async def execute(
     state.bind(src.id, dst.id, ids)
     state.pending(src.id, dst.id, plan.deferred)
     run = uuid4().hex
+    community_enabled = False
     for op in plan.operations:
         kind, key = op.kind, op.key
         body, file = payload(src, dst, ids, op, root)
+        if community_enabled and kind == "rules" and op.action == "create":
+            # Community can provision AutoMod rules between preflight and this step.
+            rules = await reader.get(dst.id, "auto-moderation/rules")
+            for rule in rules:
+                if rule["guild_id"] != dst.id:
+                    raise Problem("Unexpected AutoMod rule owner")
+                if (
+                    rule["trigger_type"] != body["trigger_type"]
+                    or rule["trigger_type"] == 1
+                ):
+                    continue
+                if project("rules", rule, dst) != body or rule["id"] in ids.values():
+                    raise Problem(
+                        "Community added a conflicting AutoMod rule. Inspect a fresh plan."
+                    )
+                ids[key] = rule["id"]
+                state.bind(src.id, dst.id, {key: rule["id"]})
+                progress(op)
+                break
+            if key in ids:
+                continue
         dest = (
             key
             if op.action == "delete"
@@ -172,6 +194,12 @@ async def execute(
             dest = result["sound_id" if kind == "sounds" else "id"]
             ids[key] = dest
         state.finish(token, dest)
+        if (
+            kind == "guild"
+            and "COMMUNITY" in body.get("features", [])
+            and "COMMUNITY" not in dst.guild["features"]
+        ):
+            community_enabled = True
         if kind in ("onboarding", "channels") and op.action in ("create", "edit"):
             child = nested(rows(src, kind)[key], result, ids)
             if child:

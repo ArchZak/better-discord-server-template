@@ -377,3 +377,43 @@ def test_tied_source_roles_survive_restore_and_rerun(tmp_path):
     resume = build(src, dst, ids)
     assert not resume.blockers
     assert [op.key for op in resume.operations] == ["expand-ties", "roles"]
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_community_provisioned_rule(tmp_path, conflict):
+    from guildclone.plan import Operation, Plan
+
+    src, dst = fixture()
+    src.guild["features"] = ["COMMUNITY"]
+    rule = dict(
+        id="500", name="Block mentions", trigger_type=5, event_type=1, enabled=True
+    )
+    src.items["rules"] = [rule]
+    ids = identities(src, dst, {}, {})
+    plan = Plan(
+        operations=[
+            Operation("guild", "edit", "guild", ["features"]),
+            Operation(
+                "rules",
+                "create",
+                "500",
+                ["name", "trigger_type", "event_type", "enabled"],
+            ),
+        ]
+    )
+    state = State(tmp_path)
+    writer = Mock(src="1", dst="2", send=AsyncMock(return_value={}))
+    reader = Mock(
+        get=AsyncMock(
+            return_value=[dict(rule, id="600", guild_id="2", enabled=not conflict)]
+        )
+    )
+    task = execute(plan, src, dst, ids, state, writer, reader, tmp_path, lambda _: None)
+    if conflict:
+        with pytest.raises(Problem, match="conflicting AutoMod"):
+            asyncio.run(task)
+        assert "500" not in state.mappings("1", "2")
+    else:
+        asyncio.run(task)
+        assert state.mappings("1", "2")["500"] == "600"
+    writer.send.assert_awaited_once()

@@ -1,7 +1,8 @@
-"""Dedicated lab source setup for fixtures and role ordering."""
+"""Dedicated lab source setup for live fixtures."""
 
 import asyncio
 
+import discord
 from discord.http import Route
 
 from guildclone.models import Problem, Snapshot
@@ -45,6 +46,11 @@ def fixture(name, guild, owner):
                 type=15 if name == "community" else 0,
                 parent_id=categories[i % 3],
                 permission_overwrites=overwrites,
+                **(
+                    {"available_tags": [{"name": "Open"}, {"name": "Resolved"}]}
+                    if name == "community"
+                    else {}
+                ),
             ),
         )
     if name == "community":
@@ -61,14 +67,30 @@ def fixture(name, guild, owner):
         )
 
 
+def community_channels(guild):
+    for suffix, deny in (("rules", "2048"), ("updates", "1024")):
+        yield (
+            "channels",
+            dict(
+                name="gc-community-" + suffix,
+                type=0,
+                permission_overwrites=[dict(id=guild, type=0, allow="0", deny=deny)],
+            ),
+        )
+
+
 def pending(src: Snapshot, name):
     if src.guild["name"] != SOURCE:
         raise Problem("Unexpected fixture source")
     if name == "community" and "COMMUNITY" not in src.guild["features"]:
         raise Problem("Enable Community on the source before seeding forums")
+    return missing_resources(src, fixture(name, src.id, src.guild["owner_id"]))
+
+
+def missing_resources(src, resources):
     ids = {}
     tasks = []
-    for kind, body in fixture(name, src.id, src.guild["owner_id"]):
+    for kind, body in resources:
         matches = [r for r in src.items[kind] if r["name"] == body["name"]]
         if len(matches) > 1:
             raise Problem("Duplicate fixture resource")
@@ -83,6 +105,17 @@ def pending(src: Snapshot, name):
                     expected.get("permission_overwrites", []), key=lambda o: o["id"]
                 ):
                     raise Problem("Fixture channel changed")
+                if "available_tags" in expected and [
+                    t["name"] for t in current.get("available_tags", [])
+                ] != [t["name"] for t in expected["available_tags"]]:
+                    raise Problem("Fixture forum tags changed")
+            elif kind == "rules" and (
+                current["enabled"]
+                or current["trigger_type"] != body["trigger_type"]
+                or current["trigger_metadata"].get("keyword_filter")
+                != body["trigger_metadata"]["keyword_filter"]
+            ):
+                raise Problem("Fixture moderation rule changed")
             elif kind == "roles" and (
                 current["managed"] or int(current["permissions"])
             ):
@@ -107,7 +140,31 @@ def resolve(body, ids):
 
 
 async def seed(session, token, src, name):
-    ids, tasks = pending(src, name)
+    return await create_resources(session, token, src, *pending(src, name))
+
+
+async def enable_community(api, token, src):
+    if src.guild["name"] != SOURCE or "COMMUNITY" in src.guild["features"]:
+        raise Problem("Expected a non-Community lab source")
+    ids, tasks = missing_resources(src, community_channels(src.id))
+    await create_resources(api.session, token, src, ids, tasks)
+    try:
+        await api.client.http.edit_guild(
+            int(src.id),
+            reason="guildclone-lab-community",
+            features=[*src.guild["features"], "COMMUNITY"],
+            verification_level=max(1, src.guild["verification_level"]),
+            explicit_content_filter=2,
+            default_message_notifications=1,
+            rules_channel_id=ids["gc-community-rules"],
+            public_updates_channel_id=ids["gc-community-updates"],
+        )
+    except discord.HTTPException as exc:
+        raise Problem(f"Community setup HTTP {exc.status}, code {exc.code}") from None
+    return len(tasks)
+
+
+async def create_resources(session, token, src, ids, tasks):
     for kind, body in tasks:
         path = {
             "roles": "roles",

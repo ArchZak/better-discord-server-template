@@ -185,6 +185,16 @@ def identities(
             if key == src.id:
                 continue
             val = explicit.get(key, saved.get(key))
+            if (
+                kind == "rules"
+                and val is None
+                and key in target
+                and row.get("creator_id")
+                and row["creator_id"] == target[key].get("creator_id")
+                and row["trigger_type"] == target[key]["trigger_type"]
+            ):
+                # Discord may provision the same built-in rule in both guilds.
+                val = key
             if kind == "roles" and row["managed"]:
                 # Saved IDs cannot establish integration identity.
                 val = None
@@ -236,9 +246,12 @@ OBSERVED = {
 
 # Live inventories include additional properties without a supported write
 # mapping. Compare them explicitly, never send them in a mutation.
+FORUM_DEFAULTS = {"default_tag_setting": "match_some", "template": ""}
+
 COMPARE_ONLY = {
     "roles": ("description",),
     "channels": (
+        *FORUM_DEFAULTS,
         "icon_emoji",
         "theme_color",
         "application_id",

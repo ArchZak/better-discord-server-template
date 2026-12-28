@@ -202,3 +202,26 @@ def test_seeder_resolves_ids_and_retries_only_rate_limits():
     with pytest.raises(Problem, match="503"):
         asyncio.run(seed(session, "dummy", src, "basic"))
     session.post.assert_called_once()
+
+
+def test_lab_community_setup_is_scoped_and_private():
+    from experiments.seed import community_channels, enable_community
+
+    src = lab_data("basic")
+    src.guild.update(verification_level=2, features=["OTHER"])
+    for i, (_, body) in enumerate(community_channels(src.id)):
+        src.items["channels"].append(dict(body, id=str(700 + i), position=i))
+    api = Mock()
+    api.client.http.edit_guild = AsyncMock()
+    assert asyncio.run(enable_community(api, "unused", src)) == 0
+    api.session.post.assert_not_called()
+    opts = api.client.http.edit_guild.await_args.kwargs
+    assert opts["features"] == ["OTHER", "COMMUNITY"]
+    assert (
+        opts["rules_channel_id"] == "700" and opts["public_updates_channel_id"] == "701"
+    )
+    assert opts["verification_level"] == 2 and opts["explicit_content_filter"] == 2
+    src.guild["name"] = "unrelated"
+    with pytest.raises(Problem):
+        asyncio.run(enable_community(api, "unused", src))
+    api.client.http.edit_guild.assert_awaited_once()

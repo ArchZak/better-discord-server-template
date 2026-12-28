@@ -26,7 +26,7 @@ from guildclone.state import State
 from guildclone.translate import identities
 from guildclone.verify import compare, report
 
-from .seed import SCENARIOS, SOURCE, TARGET, pending, seed
+from .seed import SCENARIOS, SOURCE, TARGET, enable_community, pending, seed
 
 BASE = Path("data/experiments")
 
@@ -85,6 +85,12 @@ async def experiment(args, lab, state, api, token, folder, stats):
     state.protect(lab.source)
     with timed(stats, "export"):
         src = await scan(api, lab.source, BASE if args.command != "seed" else None)
+        if (
+            getattr(args, "enable_community", False)
+            and "COMMUNITY" not in src.guild["features"]
+        ):
+            stats["setup_channels"] = await enable_community(api, token, src)
+            src = await scan(api, src.id)
         _, missing = pending(src, args.scenario)
     if args.command == "seed":
         with timed(stats, "seed"):
@@ -217,7 +223,13 @@ def main():
         p = sub.add_parser(action)
         p.add_argument("scenario", choices=SCENARIOS)
         p.add_argument("--live", required=True, action="store_true")
-        if action != "seed":
+        if action == "seed":
+            p.add_argument(
+                "--enable-community",
+                action="store_true",
+                help="Set up Community, rules and updates on the private lab source",
+            )
+        else:
             p.add_argument(
                 "--sandbox", action="store_true", help="Use the sandbox as destination"
             )
@@ -228,6 +240,8 @@ def main():
                 help="Repeat source ID for seed or target ID for run",
             )
     args = cli.parse_args()
+    if getattr(args, "enable_community", False) and args.scenario != "community":
+        cli.error("--enable-community requires seed community")
     if args.command == "report":
         for path in sorted(BASE.glob("results/*/summary.json")):
             print(path.parent.name, json.loads(path.read_text()))

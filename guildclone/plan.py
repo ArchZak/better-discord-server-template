@@ -3,7 +3,14 @@
 from dataclasses import dataclass, field
 
 from .models import Problem, Row, Snapshot
-from .translate import ASSETS, COMPARE_ONLY, MENTION, Unresolved, project
+from .translate import (
+    ASSETS,
+    COMPARE_ONLY,
+    FORUM_DEFAULTS,
+    MENTION,
+    Unresolved,
+    project,
+)
 
 
 @dataclass
@@ -76,6 +83,8 @@ def build(
         target = rows(dst, kind)
         for key, obj in rows(src, kind).items():
             current = target.get(ids.get(key, "") if kind in src.items else key, {})
+            if not current and kind == "channels" and obj["type"] in (15, 16):
+                current = {k: v for k, v in FORUM_DEFAULTS.items() if k in obj}
             for field_name in fields:
                 if obj.get(field_name) != current.get(field_name):
                     p.issues.append(
