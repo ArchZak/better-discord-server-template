@@ -6,6 +6,7 @@ OpenAI Codex contributed to the implementation, tests, documentation, and live D
 
 ## Working in this repository
 
+- Use the [GuildClone CLI skill](.agents/skills/guildclone-cli/SKILL.md) for command selection, restore previews, verification, recovery, and lab experiments.
 - Read [the README](README.md), [restore design](docs/architecture.md), and relevant [decision records](docs/adr/) before changing restoration behavior. Check [the capability matrix](docs/capabilities.md) for Discord-specific constraints.
 - Inspect the branch, upstream, and working tree first. Keep work on its intended branch and preserve unrelated edits. For a new feature branch, fetch the intended base and branch from its updated tip.
 - Make small local commits at coherent checkpoints. Run relevant checks, inspect the staged diff, and use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Use `feat` for features and `fix` for fixes. Mark breaking changes with `!` or a breaking-change footer.
