@@ -43,3 +43,11 @@ _Avoid_: Orphan
 **Permission gap**:
 An access rule or dependency that cannot be reproduced or verified, such as a member-specific deny for someone absent from the destination.
 _Avoid_: Minor mismatch
+
+**Restore run**:
+One attempt to apply a particular snapshot to a particular destination, including any resumptions after interruption.
+_Avoid_: Export
+
+**Uncertain outcome**:
+A requested destination change for which success or failure has yet to be established.
+_Avoid_: Failed change
