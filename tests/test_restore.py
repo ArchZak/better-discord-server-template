@@ -303,3 +303,50 @@ def test_ambiguous_failure_is_sanitized_and_blocks_replay(tmp_path):
     with pytest.raises(Problem, match="Reconcile"):
         attempt()
     writer.send.assert_awaited_once()
+
+
+def test_managed_bindings_require_discord_identity():
+    src, dst = fixture()
+    dst.index("roles")["92"]["tags"] = {"bot_id": "56"}
+    assert "91" not in identities(src, dst, {"91": "92"}, {})
+    with pytest.raises(Problem):
+        identities(src, dst, {}, {"91": "92"})
+    dst.index("roles")["92"]["tags"] = {"premium_subscriber": None}
+    assert "91" not in identities(src, dst, {"91": "92"}, {})
+    src.index("roles")["91"]["tags"] = {"premium_subscriber": None}
+    assert identities(src, dst, {}, {})["91"] == "92"
+
+
+def test_nested_identity_tracks_parent_not_list_position():
+    from guildclone.translate import nested
+
+    source = dict(
+        prompts=[
+            dict(
+                id="1",
+                title="new",
+                options=[dict(id="2", title="add"), dict(id="3", title="renamed")],
+            )
+        ]
+    )
+    target = dict(
+        prompts=[
+            dict(id="9", title="other", options=[dict(id="7", title="add")]),
+            dict(
+                id="4",
+                title="old",
+                options=[dict(id="6", title="old option"), dict(id="5", title="add")],
+            ),
+        ]
+    )
+    assert nested(source, target, {"1": "4", "3": "6"}) == {
+        "1": "4",
+        "2": "5",
+        "3": "6",
+    }
+    tags = dict(available_tags=[dict(id="1", name="new"), dict(id="2", name="edited")])
+    remote = dict(available_tags=[dict(id="3", name="new")])
+    assert nested(tags, remote, {"2": "3"}) == {"2": "3"}
+    remote["available_tags"].append(dict(id="4", name="new"))
+    with pytest.raises(Problem, match="Ambiguous"):
+        nested(tags, remote, {})

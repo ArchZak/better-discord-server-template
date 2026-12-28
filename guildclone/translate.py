@@ -133,19 +133,50 @@ def attach_ids(kind: str, body: Row, old: Row, ids: dict[str, str]) -> None:
             attach_ids(kind, dest, source, ids)
 
 
-def nested(old: Row, new: Row) -> dict[str, str]:
+def nested(old: Row, new: Row, saved: dict[str, str]) -> dict[str, str]:
+    """Honor saved children within their parent, even across renames and moves."""
     result = {}
-    for field in ("available_tags", "prompts", "options"):
-        for a, b in zip(old.get(field, []), new.get(field, []), strict=False):
-            if "id" in a and "id" in b:
-                result[a["id"]] = b["id"]
-            result.update(nested(a, b))
+    for field, label in (
+        ("available_tags", "name"),
+        ("prompts", "title"),
+        ("options", "title"),
+    ):
+        sources = old.get(field, [])
+        targets = {r["id"]: r for r in new.get(field, []) if "id" in r}
+        reserved = set(saved.values())
+        for a in sources:
+            if "id" not in a:
+                continue
+            key = a["id"]
+            dest = saved.get(key)
+            if dest is None and label in a:
+                # Discord generates IDs. Only pair unique, unclaimed siblings.
+                matches = [
+                    k
+                    for k, r in targets.items()
+                    if k not in reserved and r.get(label) == a[label]
+                ]
+                if matches and (
+                    len(matches) > 1
+                    or sum(
+                        r.get(label) == a[label] and r.get("id") not in saved
+                        for r in sources
+                    )
+                    > 1
+                ):
+                    raise Problem(f"Ambiguous {field} mapping")
+                if matches:
+                    dest = matches[0]
+            if dest in targets:
+                result[key] = dest
+                result.update(nested(a, targets[dest], saved))
     return result
 
 
 def identities(
     src: Snapshot, dst: Snapshot, saved: dict[str, str], explicit: dict[str, str]
 ) -> dict[str, str]:
+    bindings = saved | explicit
     out = {src.id: dst.id}
     for kind, rows in src.items.items():
         target = dst.index(kind)
@@ -155,12 +186,18 @@ def identities(
                 continue
             val = explicit.get(key, saved.get(key))
             if kind == "roles" and row["managed"]:
+                # Saved IDs cannot establish integration identity.
+                val = None
                 tags = row.get("tags", {})
                 for r in target.values():
+                    if not r["managed"]:
+                        continue
                     t = r.get("tags", {})
                     if (tags.get("bot_id") and tags["bot_id"] == t.get("bot_id")) or (
                         "premium_subscriber" in tags and "premium_subscriber" in t
                     ):
+                        if val is not None:
+                            raise Problem("Ambiguous managed role identity")
                         val = r["id"]
             if val not in target:
                 if key in explicit:
@@ -172,9 +209,9 @@ def identities(
                 raise Problem("Channel type mismatch")
             out[key] = val
             if kind == "channels":
-                out.update(nested(row, target[val]))
+                out.update(nested(row, target[val], bindings))
     for k in src.settings:
-        out.update(nested(src.settings[k], dst.settings.get(k, {})))
+        out.update(nested(src.settings[k], dst.settings.get(k, {}), bindings))
     if (
         explicit.keys() - out.keys()
         or any(out[k] != v for k, v in explicit.items())

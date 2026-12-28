@@ -166,7 +166,7 @@ async def execute(
             ids[key] = dest
         state.finish(token, dest)
         if kind in ("onboarding", "channels") and op.action in ("create", "edit"):
-            child = nested(rows(src, kind)[key], result)
+            child = nested(rows(src, kind)[key], result, ids)
             if child:
                 ids.update(child)
                 state.bind(src.id, dst.id, child)
