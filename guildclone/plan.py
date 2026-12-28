@@ -1,8 +1,9 @@
 """A deterministic plan shared by preview and execution."""
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from .models import Problem, Row, Snapshot
+from .state import State
 from .translate import (
     ASSETS,
     COMPARE_ONLY,
@@ -28,6 +29,48 @@ class Plan:
     issues: list[str] = field(default_factory=list)
     deferred: list[Row] = field(default_factory=list)
     destructive: bool = False
+    recovery: list[tuple[str, str | None]] = field(default_factory=list)
+
+    def preview(self, src: Snapshot, dst: Snapshot) -> Row:
+        return dict(
+            source=src.id,
+            target=dst.id,
+            snapshot=src.captured,
+            operations=[asdict(op) for op in self.operations],
+            issues=self.issues,
+            blockers=self.blockers,
+            recovery=self.recovery,
+        )
+
+
+def preflight(
+    src: Snapshot,
+    dst: Snapshot,
+    ids: dict[str, str],
+    state: State,
+    *,
+    allow_missing: bool = False,
+    clean: bool = False,
+    explicit: dict[str, str] | None = None,
+    not_created: tuple[str, ...] = (),
+) -> Plan:
+    state.guard(src.id, dst.id)
+    plan = build(src, dst, ids, allow_missing, clean)
+    plan.issues.extend(src.issues + dst.issues)
+    for op, source, kind, key in state.uncertain(dst.id):
+        if source == src.id and explicit and key in explicit and op not in not_created:
+            plan.recovery.append((op, explicit[key]))
+        elif source == src.id and op in not_created and key not in ids:
+            plan.recovery.append((op, None))
+        else:
+            plan.blockers.append(
+                f"Uncertain {kind} create {op} for source {source} resource {key}. Map it explicitly or confirm --not-created {op} after inspection."
+            )
+    if plan.recovery:
+        plan.destructive = True
+    if set(not_created) - {o for o, v in plan.recovery if v is None}:
+        plan.blockers.append("Unknown or contradictory --not-created token")
+    return plan
 
 
 def rows(s: Snapshot, kind: str) -> dict[str, Row]:

@@ -9,7 +9,6 @@ import os
 import stat
 import tomllib
 from contextlib import closing, contextmanager
-from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
@@ -20,7 +19,7 @@ import discord
 from guildclone.api import Reader, Writer
 from guildclone.inventory import scan
 from guildclone.models import ID, Problem, Strict, save_json
-from guildclone.plan import build
+from guildclone.plan import preflight
 from guildclone.restore import execute
 from guildclone.state import State
 from guildclone.translate import identities
@@ -111,18 +110,8 @@ async def experiment(args, lab, state, api, token, folder, stats):
         ):
             raise Problem("Unexpected lab destination")
         ids = identities(src, dst, saved, {} if saved else starter_ids(src, dst))
-        plan = build(src, dst, ids)
-        if state.uncertain(dst.id):
-            plan.blockers.append("Reconcile uncertain creates first")
-        plan.issues.extend(src.issues + dst.issues)
-        save_json(
-            folder / "plan.json",
-            dict(
-                operations=[asdict(op) for op in plan.operations],
-                issues=plan.issues,
-                blockers=plan.blockers,
-            ),
-        )
+        plan = preflight(src, dst, ids, state)
+        save_json(folder / "plan.json", plan.preview(src, dst))
         stats["operations"] = len(plan.operations)
         if plan.blockers or plan.issues:
             return False
@@ -144,15 +133,8 @@ async def experiment(args, lab, state, api, token, folder, stats):
         for key in ("parity", "permission_discrepancies", "exported", "restored"):
             stats[key] = result[key]
     with timed(stats, "repeat"):
-        repeat = build(src, fresh, mapped)
-        save_json(
-            folder / "repeat.json",
-            dict(
-                operations=[asdict(op) for op in repeat.operations],
-                issues=repeat.issues,
-                blockers=repeat.blockers,
-            ),
-        )
+        repeat = preflight(src, fresh, mapped, state)
+        save_json(folder / "repeat.json", repeat.preview(src, fresh))
         stats["repeat_operations"] = len(repeat.operations)
     return (
         result["success"]

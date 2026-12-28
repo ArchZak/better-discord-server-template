@@ -8,7 +8,6 @@ import os
 import re
 import tomllib
 from contextlib import closing
-from dataclasses import asdict
 from pathlib import Path
 
 import aiohttp
@@ -21,7 +20,7 @@ from rich.prompt import Prompt
 from .api import Reader, Writer
 from .inventory import scan
 from .models import Config, Problem, Row, load_snapshot, save_json
-from .plan import build
+from .plan import preflight
 from .restore import execute
 from .state import State
 from .translate import identities
@@ -136,36 +135,17 @@ async def run(
     ids = identities(src, dst, state.mappings(src.id, target), explicit)
     if args.command == "verify":
         return summarize(base, compare(src, dst, ids))
-    plan = build(src, dst, ids, args.allow_missing_principals, args.clean)
-    plan.issues.extend(src.issues)
-    recovery = []
-    for op, source, kind, key in state.uncertain(target):
-        if source == src.id and key in explicit and op not in args.not_created:
-            recovery.append((op, explicit[key]))
-        elif source == src.id and op in args.not_created and key not in ids:
-            recovery.append((op, None))
-        else:
-            plan.blockers.append(
-                f"Uncertain {kind} create {op} for source {source} resource {key}. Map it explicitly or confirm --not-created {op} after inspection."
-            )
-    if recovery:
-        plan.destructive = True
-    if args.not_created and set(args.not_created) - {
-        o for o, v in recovery if v is None
-    }:
-        plan.blockers.append("Unknown or contradictory --not-created token")
-    save_json(
-        base / "reports" / target / "plan.json",
-        dict(
-            source=src.id,
-            target=target,
-            snapshot=src.captured,
-            operations=[asdict(op) for op in plan.operations],
-            issues=plan.issues,
-            blockers=plan.blockers,
-            recovery=recovery,
-        ),
+    plan = preflight(
+        src,
+        dst,
+        ids,
+        state,
+        allow_missing=args.allow_missing_principals,
+        clean=args.clean,
+        explicit=explicit,
+        not_created=tuple(args.not_created),
     )
+    save_json(base / "reports" / target / "plan.json", plan.preview(src, dst))
     out.print(f"Snapshot {src.captured} from {src.id} → {target}")
     for op in plan.operations:
         out.print(op.action, op.kind, op.key, ", ".join(op.fields))
@@ -190,7 +170,7 @@ async def run(
             raise Problem(
                 "Confirmation required. Use --confirm-target with the destination ID"
             )
-    for op, val in recovery:
+    for op, val in plan.recovery:
         state.finish(op, val, "reconciled" if val else "absent")
     writer = Writer(api.session, token, state, src.id, dst)
     failures = []

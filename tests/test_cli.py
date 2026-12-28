@@ -46,3 +46,23 @@ def test_cli_offline(tmp_path):
             "restore --guild 2 --snapshot " + str(next(tmp_path.glob("snapshots/1/*"))),
             dst,
         )
+
+
+def test_shared_preflight_requires_explicit_recovery(tmp_path):
+    from guildclone.inventory import scan
+    from guildclone.plan import preflight
+    from guildclone.translate import identities
+
+    state = State(tmp_path)
+    src = asyncio.run(scan(reader(inventory()), "1"))
+    dst = asyncio.run(scan(reader(inventory("2")), "2"))
+    ids = identities(src, dst, {}, {})
+    op = state.begin("1", "2", "run", "channels", "66", "create")
+    assert preflight(src, dst, ids, state).blockers
+    assert preflight(src, dst, ids, state, not_created=("unknown",)).blockers
+    plan = preflight(src, dst, ids, state, not_created=(op,))
+    assert plan.destructive and not plan.blockers
+    assert plan.preview(src, dst)["recovery"] == [(op, None)]
+    assert state.uncertain("2")
+    dst.issues.append("unsupported destination field")
+    assert dst.issues[0] in preflight(src, dst, ids, state).issues
