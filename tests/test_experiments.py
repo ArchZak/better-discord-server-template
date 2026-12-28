@@ -39,8 +39,16 @@ def test_fixture(scenario):
     assert asyncio.run(seed(session, "unused", src, scenario)) == 0
     session.post.assert_not_called()
     if scenario == "large":
+        from guildclone.permissions import synced
+
+        rooms = [c for c in src.items["channels"] if c["type"] == 0]
+        assert sum(synced(c, src.index("channels")) for c in rooms) == 50
         assert (
-            sum(len(c["permission_overwrites"]) for c in src.items["channels"]) == 1071
+            sum(o["type"] == 0 for c in rooms for o in c["permission_overwrites"])
+            == 1071
+        )
+        assert (
+            sum(o["type"] == 1 for c in rooms for o in c["permission_overwrites"]) == 51
         )
     if scenario == "permissions":
         src.items["channels"][-1]["permission_overwrites"].pop()

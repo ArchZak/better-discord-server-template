@@ -21,12 +21,16 @@ def fixture(name, guild, owner):
     for role in roles:
         yield "roles", dict(name=role, permissions="0")
     categories = [prefix + str(i) for i in range(3)]
+    shared = []
+    if name == "large":
+        shared = [dict(id=r, type=0, allow="0", deny="2048") for r in roles]
+        shared.append(dict(id=owner, type=1, allow="2048", deny="0"))
     for category in categories:
-        yield "channels", dict(name=category, type=4)
+        yield "channels", dict(name=category, type=4, permission_overwrites=shared)
     for i in range(51 if name == "large" else 10):
-        overwrites = []
-        if name == "large":
-            overwrites = [dict(id=r, type=0, allow="0", deny="2048") for r in roles]
+        overwrites = list(shared)
+        if name == "large" and i == 50:
+            overwrites[0] = dict(overwrites[0], deny="1024")
         if name == "permissions":
             overwrites = [
                 dict(id=guild, type=0, deny="1024", allow="0"),
@@ -90,11 +94,12 @@ def pending(src: Snapshot, name):
 
 
 def resolve(body, ids):
-    if "parent_id" not in body:
+    if "permission_overwrites" not in body:
         return body
+    if "parent_id" in body:
+        body = dict(body, parent_id=ids[body["parent_id"]])
     return dict(
         body,
-        parent_id=ids.get(body["parent_id"], body["parent_id"]),
         permission_overwrites=[
             dict(o, id=ids.get(o["id"], o["id"])) for o in body["permission_overwrites"]
         ],
