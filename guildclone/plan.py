@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 
 from .models import Problem, Row, Snapshot
-from .translate import ASSETS, MENTION, Unresolved, project
+from .translate import ASSETS, COMPARE_ONLY, MENTION, Unresolved, project
 
 
 @dataclass
@@ -67,6 +67,15 @@ def build(
     if src.id == dst.id:
         raise Problem("Source equals destination")
     p = Plan()
+    for kind, fields in COMPARE_ONLY.items():
+        target = rows(dst, kind)
+        for key, obj in rows(src, kind).items():
+            current = target.get(ids.get(key, "") if kind in src.items else key, {})
+            for field_name in fields:
+                if obj.get(field_name) != current.get(field_name):
+                    p.issues.append(
+                        f"{kind} {key} cannot restore differing property {field_name}"
+                    )
     known = set(ids.values())
     top = dst.guild["_bot_position"]
     extras = {

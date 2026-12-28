@@ -197,6 +197,40 @@ OBSERVED = {
 }
 
 
+# Live inventories include additional properties without a supported write
+# mapping. Compare them explicitly, never send them in a mutation.
+COMPARE_ONLY = {
+    "roles": ("description",),
+    "channels": (
+        "icon_emoji",
+        "theme_color",
+        "application_id",
+        "voice_background_display",
+        "voice_hangout",
+    ),
+    "guild": (
+        "verification_role_id",
+        "official_message_color",
+        "latest_onboarding_question_id",
+        "home_header",
+        "hub_type",
+        "inventory_settings",
+        "linked_game_organization",
+        "theme",
+        "embed_enabled",
+        "embed_channel_id",
+        "owner_configured_content_level",
+        "premium_progress_bar_enabled_user_updated_at",
+    ),
+    "onboarding": (
+        "below_requirements",
+        "onboarding_prompts_seen",
+        "onboarding_responses_seen",
+        "responses",
+    ),
+}
+
+
 def unhandled(snap: Snapshot) -> list[str]:
     result = []
     groups = {
@@ -210,6 +244,7 @@ def unhandled(snap: Snapshot) -> list[str]:
             "guild_id",
             "features",
         }
+        known.update(COMPARE_ONLY.get(kind, ()))
         for obj in group:
             for key in sorted(obj.keys() - known):
                 result.append(

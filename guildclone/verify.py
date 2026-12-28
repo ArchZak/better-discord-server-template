@@ -9,7 +9,7 @@ from rich.table import Table
 from .models import Row, Snapshot, atomic, save_json
 from .permissions import effective, raw, synced
 from .plan import ordered, rows
-from .translate import Unresolved, project
+from .translate import COMPARE_ONLY, Unresolved, project
 
 EXCLUDED = [
     "messages and thread conversations",
@@ -116,6 +116,15 @@ def compare(
             except Unresolved as exc:
                 check(kind, key, "dependency", False, str(exc), True)
                 expected = {}
+            for field in COMPARE_ONLY.get(kind, ()):
+                if field in obj or field in current:
+                    check(
+                        kind,
+                        key,
+                        field,
+                        obj.get(field) == current.get(field),
+                        "compare-only property differs",
+                    )
             observed = project(kind, current, dst)
             for field, value in expected.items():
                 if field == "permission_overwrites":

@@ -96,3 +96,25 @@ def test_unknown_setting_and_recovered_registry(tmp_path):
     assert src.issues == ["guild 1 unsupported property new_config"]
     with pytest.raises(Problem):
         State(tmp_path).guard("7", "1")
+
+
+def test_compare_only_fields():
+    from guildclone.plan import build
+    from guildclone.translate import identities
+    from guildclone.verify import compare
+
+    data = inventory()
+    data[""]["owner_configured_content_level"] = 0
+    data[""]["roles"][0]["description"] = None
+    data["onboarding"]["responses"] = []
+    src = asyncio.run(scan(reader(data), "1"))
+    dst = src.model_copy(deep=True)
+    dst.guild["id"] = "2"
+    dst.items["roles"][0]["id"] = "2"
+    ids = identities(src, dst, {}, {})
+    assert not src.issues and not build(src, dst, ids).issues
+    assert compare(src, dst, ids)["success"]
+    dst.guild["owner_configured_content_level"] = 1
+    plan = build(src, dst, ids)
+    assert plan.issues and not plan.operations
+    assert not compare(src, dst, ids)["success"]
