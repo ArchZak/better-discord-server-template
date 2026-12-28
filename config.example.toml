@@ -1,0 +1,11 @@
+# Paths are resolved relative to the working directory.
+directory = "data"
+
+# Optional additional combinations of source role IDs for effective permission tests.
+profiles = []
+# profiles = [["111111111111111111", "222222222222222222"]]
+
+# Explicitly adopt a destination resource by ID. The table keys are the
+# source guild and target guild, in that order. Values map old ID to new ID.
+# [mappings."100000000000000001"."200000000000000002"]
+# "111111111111111111" = "222222222222222222"
