@@ -417,3 +417,24 @@ def test_community_provisioned_rule(tmp_path, conflict):
         asyncio.run(task)
         assert state.mappings("1", "2")["500"] == "600"
     writer.send.assert_awaited_once()
+
+
+def test_channel_ties_only_compare_siblings_in_same_sort_group():
+    from guildclone.verify import channel_order
+
+    src, dst = fixture()
+    src.items["channels"] = [
+        dict(id="1000", type=0, parent_id="500", position=0),
+        dict(id="1001", type=15, parent_id="501", position=0),
+        dict(id="1002", type=2, parent_id="500", position=0),
+    ]
+    ids = {"1000": "2002", "1001": "2001", "1002": "2000", "500": "600", "501": "601"}
+    dst.items["channels"] = [
+        dict(r, id=ids[r["id"]], parent_id=ids[r["parent_id"]])
+        for r in src.items["channels"]
+    ]
+    same = {k: k for k in ids.values()}
+    assert channel_order(src, ids) == channel_order(dst, same)
+    src.items["channels"][1]["parent_id"] = "500"
+    dst.items["channels"][1]["parent_id"] = "600"
+    assert channel_order(src, ids) != channel_order(dst, same)

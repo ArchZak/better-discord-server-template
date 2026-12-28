@@ -21,6 +21,22 @@ EXCLUDED = [
 ]
 
 
+def channel_order(
+    snap: Snapshot, mapping: dict[str, str]
+) -> dict[tuple[str | None, int], list[str]]:
+    """Discord orders siblings separately by category and text/voice group."""
+    groups = {}
+    for channel in ordered(snap, "channels"):
+        key = channel["id"]
+        if key not in mapping:
+            continue
+        parent = mapping.get(channel.get("parent_id"))
+        kind = channel["type"]
+        bucket = 4 if kind == 4 else 2 if kind in (2, 13) else 0
+        groups.setdefault((parent, bucket), []).append(mapping[key])
+    return groups
+
+
 def compare(
     src: Snapshot,
     dst: Snapshot,
@@ -253,8 +269,12 @@ def compare(
         elif kind not in src.settings and kind != "guild":
             check(kind, kind, "extra", False, "additional destination setting")
     for kind in ("channels", "roles"):
-        expected = [ids[r["id"]] for r in ordered(src, kind) if r["id"] in ids]
-        observed = [r["id"] for r in ordered(dst, kind) if r["id"] in known]
+        if kind == "channels":
+            expected = channel_order(src, ids)
+            observed = channel_order(dst, {k: k for k in known})
+        else:
+            expected = [ids[r["id"]] for r in ordered(src, kind) if r["id"] in ids]
+            observed = [r["id"] for r in ordered(dst, kind) if r["id"] in known]
         check(
             kind,
             kind,
